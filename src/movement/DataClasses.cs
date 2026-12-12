@@ -1,4 +1,3 @@
-
 namespace FogLantern.SteeringAgent {
 public struct NavMeshEdgeData
 {
