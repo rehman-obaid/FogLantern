@@ -3,9 +3,6 @@ namespace FogLantern.Foliage {
 public struct FoliageType
 {
 	public UnityEngine.Mesh mesh;
-	
-	[UnityEngine.Header("DebugData")]
-	public int count;
 }
 
 [System.Serializable]
@@ -17,6 +14,13 @@ struct FoliageInstance
 [System.Serializable]
 public struct TypeRanges
 {
-	public int startIdx;
+	public int startIDx;
 	public int count;
+}
+
+[System.Serializable]
+public struct Chunk {
+	public int startIDx;
+	public int count;
+    public UnityEngine.Bounds bounds;
 }}

@@ -24,8 +24,6 @@
             Cull Off
             ZWrite On
             ZTest LEqual
-
-            // Default blend: opaque-ish, alpha handled by clip()
             Blend One Zero
 
             HLSLPROGRAM
@@ -45,14 +43,19 @@
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
 
+            // Per-material properties
+			// Must match across all MaterialPropertyBlocks for the
+			// SRP Batcher compatibility
             CBUFFER_START(UnityPerMaterial)
                 float4 _Color;
                 float _Cutoff;
                 float _AlphaBlend;
-				int _InstanceStartIndex;
             CBUFFER_END
 
-            StructuredBuffer<FoliageInstance> all_instances;
+
+            StructuredBuffer<FoliageInstance> _all_instances;
+            StructuredBuffer<uint> _visible_indices;
+            uint _visible_offset;  // Per-draw offset set via MaterialPropertyBlock
 
             struct Attributes
             {
@@ -66,21 +69,23 @@
                 float2 uv : TEXCOORD0;
             };
 
-			Varyings vert (Attributes IN, uint instanceID : SV_InstanceID)
-			{
-				Varyings OUT;
+            Varyings vert (Attributes IN, uint instanceID : SV_InstanceID)
+            {
+                Varyings OUT;
 
-				uint bufferIndex = instanceID + _InstanceStartIndex;
+                // 1. Look up the actual instance index from the visible slice for this foliage type
+                uint instanceIndex = _visible_indices[instanceID + _visible_offset];
 
-				FoliageInstance inst = all_instances[bufferIndex];
+                // 2. Fetch the world position from the master instance buffer
+                FoliageInstance inst = _all_instances[instanceIndex];
 
-				float3 positionWS = IN.positionOS.xyz + inst.pos;
+                float3 positionWS = IN.positionOS.xyz + inst.pos;
 
-				OUT.positionCS = TransformWorldToHClip(positionWS);
-				OUT.uv = IN.uv;
+                OUT.positionCS = TransformWorldToHClip(positionWS);
+                OUT.uv = IN.uv;
 
-				return OUT;
-			}
+                return OUT;
+            }
 
             half4 frag (Varyings IN) : SV_Target
             {
@@ -88,10 +93,8 @@
                 half4 col = tex * _Color;
 
             #ifdef _ALPHABLEND_ON
-                // Blended mode: queue/blend set via material; just output alpha
                 return col;
             #else
-                // Cutout mode: hard alpha test, writes depth normally
                 clip(col.a - _Cutoff);
                 return half4(col.rgb, 1.0);
             #endif
