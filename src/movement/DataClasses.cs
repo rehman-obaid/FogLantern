@@ -61,54 +61,34 @@ public struct SteeringSettings
 	
 	// other
 	[UnityEngine.HideInInspector] public bool initialized;
-
-	public SteeringSettings(
-		float personalSpace = 1f,
-		float separationStrength = 100f,
-		// collision avoidance
-		float avoidanceTime = 1.5f,
-		float avoidanceStrength = 100f,
-		// wall avoidance
-		float wallCheckDistance = 2.5f,
-		float wallAvoidanceStrength = 1000f,
-		// character
-		float radius = 0.5f,
-		float height = 2f,
-		// steering
-		float maxSpeed = 5f,
-		float maxAcceleration = 20f,
-		float rotationSpeed = 8f,
-		float arriveRadius = 5f,
-		float stoppingDistance = 1.5f,
-		float neighborsRadius = 5f,
-		// other
-		bool initialized = true
-	) {
+	
+	public void SetDefaults()
+	{
 		// separation
-		this.personalSpace = personalSpace;
-		this.separationStrength = separationStrength;
+		this.personalSpace = 1.0f;
+		this.separationStrength = 100.0f;
 		
 		// collision avoidance
-		this.avoidanceTime = avoidanceTime;
-		this.avoidanceStrength = avoidanceStrength;
+		this.avoidanceTime = 1.5f;
+		this.avoidanceStrength = 100.0f;
 		
 		// wall avoidance
-		this.wallCheckDistance = wallCheckDistance;
-		this.wallAvoidanceStrength = wallAvoidanceStrength;
+		this.wallCheckDistance = 2.5f;
+		this.wallAvoidanceStrength = 1000.0f;
 		
 		// character
-		this.radius = radius;
-		this.height = height;
+		this.radius = 0.5f;
+		this.height = 2.0f;
 		
 		// steering
-		this.maxSpeed = maxSpeed;
-		this.maxAcceleration = maxAcceleration;
-		this.rotationSpeed = rotationSpeed;
-		this.arriveRadius = arriveRadius;
-		this.stoppingDistance = stoppingDistance;
-		this.neighborsRadius = neighborsRadius;
+		this.maxSpeed = 5.0f;
+		this.maxAcceleration = 20.0f;
+		this.rotationSpeed = 8.0f;
+		this.arriveRadius = 5.0f;
+		this.stoppingDistance = 1.5f;
+		this.neighborsRadius = 5.0f;
 		
 		// other
-		this.initialized = initialized;
+		this.initialized = true;
 	}
 }}

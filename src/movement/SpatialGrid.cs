@@ -93,7 +93,7 @@ public class SpatialGrid {
 		int maxY = cy < _cellsZ - 1 ? cy + 1 : _cellsZ - 1;
 		int minX = cx > 0 ? cx - 1 : 0;
 		int maxX = cx < _cellsX - 1 ? cx + 1 : _cellsX - 1;
-		
+
 		for (int y = minY; y <= maxY; y++)
 		{
 			int row = y * _cellsX;

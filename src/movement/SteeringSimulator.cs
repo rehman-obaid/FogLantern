@@ -31,8 +31,12 @@ public class SteeringSimulator
 	// -------------------------------
 	private bool _initialized;
 	
-	private int _agentsCount;
-	private int _neighborsCount;
+	private int _maxAgentCount;
+	private int _maxAgentTypeCount;
+	
+	private int _currAgentCount;
+	private int _currNeighborsCount;
+	private int _maxNeighborsCount = 100;
 	
 	private float _dtAccumulator;  // delta time accumulator
 	
@@ -44,27 +48,31 @@ public class SteeringSimulator
 	private SteeringSimulator() {}
 	
 	public void Initialize(
-		int dataLength,
 		int worldSize,
 		int cellSize,
-		SteeringSettings[] steeringSettings
+		int maxAgentCount,
+		int maxAgentTypeCount
 	) {		
 		// initialize spatial grid
 		_spatialGrid = new();
-		_spatialGrid.CreateSpatialGrid(new Vector2(worldSize, worldSize), cellSize, dataLength);
+		_spatialGrid.CreateSpatialGrid(new Vector2(worldSize, worldSize), cellSize, maxAgentCount);
 
 		// initialize agent type data
-		_steeringSettings = steeringSettings;
+		_steeringSettings = new SteeringSettings[maxAgentTypeCount];
 
 		// initialize per agent data
-		_neighbors = new int[dataLength];
-		_agents = new Agent[dataLength];
+		_neighbors = new int[maxAgentCount];
+		_agents = new Agent[maxAgentCount];
 
-		_navMeshPath = new NavMeshPath[dataLength];
+		_navMeshPath = new NavMeshPath[maxAgentCount];
 		
 		// other
-		_agentsCount = dataLength;
+		_maxAgentCount = maxAgentCount;
+		_maxAgentTypeCount = maxAgentTypeCount;
+		
+		_currAgentCount = 0;
 		_dtAccumulator = 0;
+		
 		_initialized = true;
 	}
 
@@ -85,71 +93,73 @@ public class SteeringSimulator
 	public void DoStep()
 	{
 		// update spatial grid
-		_spatialGrid.UpdateCellsData(_agentsCount, _agents);
+		_spatialGrid.UpdateCellsData(_currAgentCount, _agents);
 		
 		// update agent velocities		
-		for (int i = 0; i < _agentsCount; i++)
+		for (int i = 0; i < _currAgentCount; i++)
 		{
 			 if (_agents[i].atTarget) {
 				continue;
 			 }
 			
-			_spatialGrid.GetNeighboringAgents(
-				_agents[i].position, _neighbors, _agentsCount
+			_currNeighborsCount = _spatialGrid.GetNeighboringAgents(
+				_agents[i].position, _neighbors, _maxNeighborsCount
 			);
 			
-			Steering.ComputeAgentVelocity(
-				i,
-				_pathFindingType == PathFindingType.NavMesh,
-				ref _agents,
-				ref _neighbors,
-				ref _navMeshPath,
-				ref _steeringSettings
+			Steering.ComputeAgentVelocity(_pathFindingType == PathFindingType.NavMesh, i, _currNeighborsCount,
+				ref _agents, ref _neighbors, ref _navMeshPath, ref _steeringSettings
 			);
 		}
 
 		// update agent positions and rotations
-		for (int i = 0; i < _agentsCount; i++)
+		for (int i = 0; i < _currAgentCount; i++)
 		{
 			ref Agent agent = ref _agents[i];
 			ref SteeringSettings steeringSettings = ref _steeringSettings[agent.typeID];
 			
-			_spatialGrid.GetNeighboringAgents(
-				agent.position, _neighbors, _agentsCount
+			_currNeighborsCount = _spatialGrid.GetNeighboringAgents(
+				agent.position, _neighbors, _maxNeighborsCount
 			);
 			
 			Steering.UpdateAgentPosition(ref agent, ref steeringSettings);
-			Steering.ResolveOverlaps(i, ref _agents, ref _steeringSettings, ref _neighbors);
+			Steering.ResolveOverlaps(i, _currAgentCount, ref _agents, ref _neighbors, ref _steeringSettings);
 		}
 	}
 
-	public void AddAgent(int IDx, Agent data)
+	public void AddAgent(int IDx, Agent agent, SteeringSettings steeringData)
 	{
-		if (IDx >= _agentsCount)
+		if (IDx >= _maxAgentCount)
 			return;
-		
-		_agents[IDx] = data;
+			
+		if (agent.typeID > _maxAgentTypeCount)
+			return;
+			
+		_agents[IDx] = agent;
+		_steeringSettings[agent.typeID] = steeringData;
+		_currAgentCount++;
 	}
 
 	public void RemoveAgent(int IDx)
 	{
-		if (IDx >= _agentsCount)
+		if (IDx >= _maxAgentCount)
 			return;
 		
 		// tuple deconstruction
-		(_agents[IDx], _agents[_agentsCount -1]) = (
-			_agents[_agentsCount -1], _agents[IDx]
+		int lastIndex = _currAgentCount - 1;
+		
+		(_agents[IDx], _agents[lastIndex]) = (
+			_agents[lastIndex], _agents[IDx]
 		);
 		
-		(_navMeshPath[IDx], _navMeshPath[_agentsCount -1]) = (
-			_navMeshPath[_agentsCount -1], _navMeshPath[IDx]
+		(_navMeshPath[IDx], _navMeshPath[lastIndex]) = (
+			_navMeshPath[lastIndex], _navMeshPath[IDx]
 		);
-
-		_agentsCount--;
+		
+		_currAgentCount--;
 	}
 
 	public Agent GetAgent(int IDx) => _agents[IDx];
-	public int GetAgentCount() => _agentsCount;
+	public int GetAgentCount() => _maxAgentCount;
 	public void SetActive(int IDx, bool status) => _agents[IDx].active = status;
 	
 	public void SetPathFindingType(PathFindingType pathFindingType) 
@@ -171,7 +181,7 @@ public class SteeringSimulator
 
 		if (drawAgents)
 		{
-			for (int i = 0; i < _agentsCount; i++)
+			for (int i = 0; i < _currAgentCount; i++)
 			{
 				Agent movementData = _agents[i];
 				SteeringSettings steeringSettings = _steeringSettings[movementData.typeID];
@@ -197,8 +207,9 @@ public class SteeringSimulator
 public static class Steering
 {
 	public static void ComputeAgentVelocity(
-		int agentIndex,
 		bool useNavMesh,
+		int agentIndex,
+		int neighborsCount,
 		ref Agent[] agents,
 		ref int[] neighbors,
 		ref NavMeshPath[] _path,
@@ -243,15 +254,14 @@ public static class Steering
 		}
 
 		desiredVelocity += SteeringBehaviors.Separation(
-			agentIndex, ref agents, ref steeringSettings, ref neighbors
+			agentIndex, neighborsCount, ref agents, ref neighbors, ref steeringSettings
 		) * settings.separationStrength;
 
 		desiredVelocity += SteeringBehaviors.CollisionAvoidance(
-			agentIndex, ref agents, ref steeringSettings, ref neighbors
+			false, agentIndex, neighborsCount, ref agents, ref neighbors, ref steeringSettings
 		) * settings.avoidanceStrength;
 
 		desiredVelocity.y = 0f;
-		// desiredVelocity = Vector3.ClampMagnitude(desiredVelocity, settings.maxSpeed);
 		
 		if (desiredVelocity.sqrMagnitude < 1e-4f)
 			desiredVelocity = Vector3.zero;
@@ -306,14 +316,15 @@ public static class Steering
 	
 	public static void ResolveOverlaps(
 		int agentIndex,
+		int neighborsCount,
 		ref Agent[] agents,
-		ref SteeringSettings[] steeringSettings,
-		ref int[] neighbors
+		ref int[] neighbors,
+		ref SteeringSettings[] steeringSettings
 	) {
 		ref Agent agent = ref agents[agentIndex];
 		ref SteeringSettings settings = ref steeringSettings[agents[agentIndex].typeID];
 		
-		for (int i = 0; i < neighbors.Length; i++)
+		for (int i = 0; i < neighborsCount; i++)
 		{
 			int otherIdx = neighbors[i];
 			
@@ -359,9 +370,10 @@ public static class SteeringBehaviors
 
 	public static Vector3 Separation(
 		int agentIndex,
+		int currNeighborsCount,
 		ref Agent[] agents,
-		ref SteeringSettings[] steeringSettings,
-		ref int[] neighbors
+		ref int[] neighbors,
+		ref SteeringSettings[] steeringSettings
 	) {
 		ref Agent movementData = ref agents[agentIndex];
 		ref SteeringSettings settings = ref steeringSettings[agents[agentIndex].typeID];
@@ -370,7 +382,7 @@ public static class SteeringBehaviors
 		// Accumulate weighted "away" directions as a desired velocity (m/s).
 		Vector3 sepVelocity = Vector3.zero;
 
-		for (int i = 0; i < neighbors.Length; i++)
+		for (int i = 0; i < currNeighborsCount; i++)
 		{
 			int otherIdx = neighbors[i];
 			
@@ -423,11 +435,12 @@ public static class SteeringBehaviors
 	}
 	
 	public static Vector3 CollisionAvoidance(
+		bool aggregated,
 		int agentIndex,
+		int neighborsCount,
 		ref Agent[] agents,
-		ref SteeringSettings[] steeringSettings,
 		ref int[] neighbors,
-		bool aggregated = false
+		ref SteeringSettings[] steeringSettings
 	) {
 		ref SteeringSettings settings = ref steeringSettings[agents[agentIndex].typeID];
 		float prediction = settings.avoidanceTime;
@@ -446,7 +459,7 @@ public static class SteeringBehaviors
 		
 		float bestTTC = float.PositiveInfinity;
 
-		for (int i = 0; i < neighbors.Length; i++)
+		for (int i = 0; i < neighborsCount; i++)
 		{
 			int otherIdx = neighbors[i];
 			if (otherIdx == agentIndex)
@@ -526,25 +539,20 @@ public static class NavMeshUtils
 		ref NavMeshPath[] navMeshPath
 	) {
 		NavMeshPath path = navMeshPath[agentIDx];
-		
 		Vector3 position = movementData.position;
 		Vector3 targetPos = movementData.target;
 
 		int currentCornerIndex = movementData.currentCornerIndex;
-		
-		if (path == null)
-		{
+
+		if (path == null) {
 			path = new NavMeshPath();
 			navMeshPath[agentIDx] = path;
 		}
 
 		// Recalculate path if needed
-		if (path.corners.Length == 0 || Vector3.Distance(targetPos, path.corners[^1]) > 0.5f)
-		{
+		if (path.corners.Length == 0 || Vector3.Distance(targetPos, path.corners[^1]) > 0.5f) {
 			NavMesh.CalculatePath(position, targetPos, NavMesh.AllAreas, path);
-
 			currentCornerIndex = 0;
-			
 			movementData.currentCornerIndex = currentCornerIndex;
 		}
 
@@ -575,31 +583,32 @@ public static class NavMeshUtils
 
 		Vector3 p0 = path.corners[currentCornerIndex];
 		Vector3 p1 = path.corners[currentCornerIndex + 1];
-		
-		Vector3 target;
+
+		Vector3 steeringTarget;
 		
 		if (currentCornerIndex >= path.corners.Length - 2)
 		{
-			// Final segment.
-			// NEVER extrapolate beyond the final NavMesh corner.
-			target = p1;
+			steeringTarget = p1;
 		}
 		else
 		{
-			// Project onto segment
 			Vector3 seg = p1 - p0;
 			Vector3 toPos = position - p0;
-
+			
 			float proj = Mathf.Clamp01(Vector3.Dot(toPos, seg) / seg.sqrMagnitude);
 			
 			Vector3 closest = p0 + proj * seg;
-			
-			target = closest + seg.normalized; // Lookahead along path
+			steeringTarget = closest + seg.normalized;
 		}
 		
-		// Debug.DrawLine(position, target);
-		movementData.target = target;
-		return SteeringBehaviors.Seek(ref movementData, ref settings);
+		// seek behavior
+		Vector3 toWaypoint = steeringTarget - position;
+		toWaypoint.y = 0f;
+		
+		if (toWaypoint.sqrMagnitude < 1e-6f)
+			return Vector3.zero;
+			
+		return toWaypoint.normalized * settings.maxSpeed;
 	}
 	
 	public static NavMeshEdgeData FindConstraintPosVel(
