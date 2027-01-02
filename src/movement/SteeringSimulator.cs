@@ -169,8 +169,8 @@ public class SteeringSimulator
 	
 	public void Visualize(
 		bool debugEnabled,
-		bool drawAgents,
 		bool drawCells,
+		bool drawAgents,
 		bool drawAgentVelocities
 	) {
 		if (!debugEnabled || !Application.isPlaying)
